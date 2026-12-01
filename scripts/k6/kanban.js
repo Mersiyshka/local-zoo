@@ -14,6 +14,9 @@ import { check, sleep } from 'k6';
 const BASE = __ENV.BASE_URL || 'http://nginx';
 
 export const options = {
+  // По умолчанию k6 очищает cookie перед каждой итерацией — сессия терялась бы
+  // после первого же прохода, и бот дальше видел бы только страницу входа
+  noCookiesReset: true,
   scenarios: {
     users: {
       executor: 'constant-vus',
@@ -41,7 +44,23 @@ function cardIds(body) {
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
+// Доска доступна только авторизованным: каждый виртуальный пользователь один раз
+// регистрируется, дальше k6 сам носит cookie сессии (свой cookie jar на каждого VU)
+let registered = false;
+function ensureLoggedIn() {
+  if (registered) return;
+  const password = 'k6-password';
+  http.post(`${BASE}/register`, {
+    name: `k6 VU ${__VU}`,
+    email: `k6-${__VU}-${Date.now()}@load.test`,
+    password,
+    password_confirmation: password,
+  });
+  registered = true;
+}
+
 export function users() {
+  ensureLoggedIn();
   const page = http.get(`${BASE}/`);
   check(page, { 'доска открылась': (r) => r.status === 200 });
 
@@ -72,6 +91,7 @@ export function users() {
 }
 
 export function brokenForm() {
+  ensureLoggedIn();
   // Пустое название — сервер вернёт 302 с flash-ошибкой, а не 4xx/5xx
   http.post(`${BASE}/cards/create`, { column_id: '1', title: '' });
 }
