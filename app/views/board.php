@@ -27,11 +27,26 @@ foreach ($columns as $c) {
         .flash.error { background: #fef3f2; border-color: #fecdca; color: var(--danger); }
         .ok { color: #047857; font-weight: 600; }
         .fail { color: var(--danger); font-weight: 600; }
-        .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; align-items: start; }
-        .column { background: var(--col); border-radius: 10px; padding: .8rem; border-top: 4px solid var(--accent); }
-        .column:nth-child(2) { border-top-color: #d97706; }
-        .column:nth-child(3) { border-top-color: #4f46e5; }
-        .column h2 { font-size: .95rem; margin: 0 0 .8rem; display: flex; justify-content: space-between; text-transform: uppercase; letter-spacing: .03em; }
+        .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; background: #fff; border: 1px solid #e3e6ec; border-radius: 10px; padding: .6rem .8rem; margin-bottom: 1rem; }
+        .toolbar label { font-weight: 600; font-size: .9rem; }
+        .toolbar select { padding: .35rem .5rem; border-radius: 6px; border: 1px solid #cfd4dc; min-width: 12rem; font: inherit; }
+        .toolbar .spacer { flex: 1; }
+        .btn { padding: .35rem .7rem; border-radius: 6px; border: 1px solid #cfd4dc; background: #fff; cursor: pointer; font: inherit; font-size: .85rem; }
+        .btn:hover { background: #f2f4f7; }
+        .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+        .btn.primary:hover { background: var(--accent-d); }
+        .btn.danger { color: var(--danger); border-color: #fecdca; }
+        .btn:disabled { opacity: .35; cursor: default; }
+        .board-desc { color: var(--muted); font-size: .9rem; margin: -.4rem 0 1rem; }
+        .board { display: flex; gap: 1rem; align-items: flex-start; overflow-x: auto; padding-bottom: .5rem; }
+        .column { flex: 0 0 280px; background: var(--col); border-radius: 10px; padding: .8rem; border-top: 4px solid var(--accent); }
+        .column:nth-child(3n+2) { border-top-color: #d97706; }
+        .column:nth-child(3n+3) { border-top-color: #4f46e5; }
+        .column h2 { font-size: .95rem; margin: 0 0 .3rem; display: flex; justify-content: space-between; gap: .4rem; text-transform: uppercase; letter-spacing: .03em; word-break: break-word; }
+        .col-controls { display: flex; gap: .25rem; margin-bottom: .7rem; }
+        .col-controls .btn { padding: .1rem .45rem; font-size: .8rem; }
+        .toast { position: fixed; right: 1rem; bottom: 1rem; max-width: 24rem; padding: .7rem 1rem; border-radius: 8px; background: #b42318; color: #fff; box-shadow: 0 6px 20px rgba(0,0,0,.2); display: none; }
+        .toast.show { display: block; }
         .count { background: #fff; border-radius: 999px; padding: 0 .55rem; font-size: .8rem; }
         .card { background: var(--card); border-radius: 8px; padding: .7rem; margin-bottom: .6rem; box-shadow: 0 1px 3px rgba(16,24,40,.08); }
         .card-title { font-weight: 600; margin-bottom: .25rem; word-break: break-word; }
@@ -56,11 +71,34 @@ foreach ($columns as $c) {
                 <form method="post" action="/logout" style="display:inline; margin-left:.5rem;">
                     <button type="submit">Выйти</button>
                 </form>
-            <?php else: ?>
-                <a href="/login">Войти</a> · <a href="/register">Регистрация</a>
             <?php endif; ?>
         </div>
     </header>
+
+    <?php if ($board !== null): ?>
+        <!-- Управление досками и колонками — через JSON API (assets/board.js) -->
+        <div class="toolbar" id="toolbar"
+             data-board-id="<?= (int) $board->id ?>"
+             data-board-title="<?= $h((string) $board->title) ?>"
+             data-board-description="<?= $h((string) ($board->description ?? '')) ?>">
+            <label for="board-select">Доска:</label>
+            <select id="board-select">
+                <?php foreach ($boards as $b): ?>
+                    <option value="<?= (int) $b->id ?>" <?= (int) $b->id === (int) $board->id ? 'selected' : '' ?>>
+                        <?= $h((string) $b->title) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+            <button type="button" class="btn" data-action="board-edit">✎ Изменить</button>
+            <button type="button" class="btn danger" data-action="board-delete">Удалить доску</button>
+            <span class="spacer"></span>
+            <button type="button" class="btn" data-action="column-create">+ Колонка</button>
+            <button type="button" class="btn primary" data-action="board-create">+ Новая доска</button>
+        </div>
+        <?php if (!empty($board->description)): ?>
+            <p class="board-desc"><?= $h((string) $board->description) ?></p>
+        <?php endif; ?>
+    <?php endif; ?>
 
     <div class="status-bar">
         PHP <?= $h(PHP_VERSION) ?> · БД:
@@ -76,12 +114,22 @@ foreach ($columns as $c) {
 
     <?php if ($dbError === null): ?>
         <div class="board">
-            <?php foreach ($columns as $column): ?>
-                <section class="column">
+            <?php if (count($columns) === 0): ?>
+                <div class="empty">На доске нет колонок — добавьте первую кнопкой «+ Колонка».</div>
+            <?php endif; ?>
+            <?php $lastIdx = count($columns) - 1; ?>
+            <?php foreach ($columns as $idx => $column): ?>
+                <section class="column" data-column-id="<?= (int) $column->id ?>" data-column-title="<?= $h((string) $column->title) ?>">
                     <h2>
                         <span><?= $h($column->title) ?></span>
                         <span class="count"><?= $column->cards->count() ?></span>
                     </h2>
+                    <div class="col-controls">
+                        <button type="button" class="btn" data-action="column-left" title="Сдвинуть влево" <?= $idx === 0 ? 'disabled' : '' ?>>←</button>
+                        <button type="button" class="btn" data-action="column-right" title="Сдвинуть вправо" <?= $idx === $lastIdx ? 'disabled' : '' ?>>→</button>
+                        <button type="button" class="btn" data-action="column-edit" title="Переименовать">✎</button>
+                        <button type="button" class="btn danger" data-action="column-delete" title="Удалить колонку">✕</button>
+                    </div>
 
                     <?php if ($column->cards->isEmpty()): ?>
                         <div class="empty">Пока пусто</div>
@@ -124,5 +172,8 @@ foreach ($columns as $c) {
             <?php endforeach; ?>
         </div>
     <?php endif; ?>
+
+    <div class="toast" id="toast" role="alert"></div>
+    <script src="/assets/board.js" defer></script>
 </body>
 </html>
