@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 require __DIR__ . '/../vendor/autoload.php';
 
+use App\Controllers\Api\BoardApiController;
+use App\Controllers\Api\ColumnApiController;
 use App\Controllers\BoardController;
 use App\Controllers\FrontendController;
 use App\Database;
@@ -54,6 +56,16 @@ $router
     ->post('/cards/create', [BoardController::class, 'createCard'])
     ->post('/cards/move', [BoardController::class, 'moveCard'])
     ->post('/cards/delete', [BoardController::class, 'deleteCard'])
+    // JSON API досок и колонок (все методы требуют авторизации)
+    ->get('/api/boards', [BoardApiController::class, 'index'])
+    ->post('/api/boards/create', [BoardApiController::class, 'create'])
+    ->post('/api/boards/edit', [BoardApiController::class, 'edit'])
+    ->post('/api/boards/delete', [BoardApiController::class, 'delete'])
+    ->get('/api/boards/columns', [ColumnApiController::class, 'index'])
+    ->post('/api/columns/create', [ColumnApiController::class, 'create'])
+    ->post('/api/columns/edit', [ColumnApiController::class, 'edit'])
+    ->post('/api/columns/delete', [ColumnApiController::class, 'delete'])
+    ->post('/api/columns/move', [ColumnApiController::class, 'move'])
     ->get('/login', [FrontendController::class, 'showLogin'])
     ->post('/login', [FrontendController::class, 'login'])
     ->get('/register', [FrontendController::class, 'showRegister'])

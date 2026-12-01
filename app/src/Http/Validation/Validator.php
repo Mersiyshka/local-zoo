@@ -57,6 +57,14 @@ final class Validator
                     }
                 }
 
+                if (str_starts_with($rule, 'in:')) {
+                    $allowed = explode(',', substr($rule, 3));
+                    if (!in_array((string) $value, $allowed, true)) {
+                        $errors[$field] = "Поле «{$field}» должно быть одним из: " . implode(', ', $allowed) . '.';
+                        break;
+                    }
+                }
+
                 if ($rule === 'confirmed') {
                     $confirmValue = trim((string) ($data[$field . '_confirmation'] ?? ''));
                     if ((string) $value !== $confirmValue) {
