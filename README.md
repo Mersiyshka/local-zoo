@@ -525,3 +525,89 @@ make init && make mon-up && make composer && make migrate
 метки `operation` / `reason` подставились в тему письма:
 
 ![Письмо KanbanBusinessErrorsSpike в Mailpit](docs/img/alert-email.jpg)
+
+## Задание: API досок и колонок (CRUD)
+
+Все методы — JSON, требуют авторизации (cookie сессии после `/login` или `/register`)
+и работают **только с досками текущего пользователя**: чужая доска для него не существует.
+Параметры можно передавать JSON-телом, form-data или в query string.
+
+### Методы
+
+| Метод | URL | Параметры | Ответ |
+|---|---|---|---|
+| GET | `/api/boards` | — | `{boards: [...]}` |
+| POST | `/api/boards/create` | `title`, `description?` | `{board}` · 201 |
+| POST | `/api/boards/edit` | `board_id`, `title`, `description?` | `{board}` |
+| POST | `/api/boards/delete` | `board_id` | `{}` |
+| GET | `/api/boards/columns` | `board_id` | `{columns: [...]}` по возрастанию `position` |
+| POST | `/api/columns/create` | `board_id`, `title` | `{column}` · 201 |
+| POST | `/api/columns/edit` | `board_id`, `column_id`, `title` | `{column}` |
+| POST | `/api/columns/delete` | `board_id`, `column_id` | `{}` |
+| POST | `/api/columns/move` | `board_id`, `column_id`, `direction` = `left` \| `right` | `{columns: [...]}` — новый порядок |
+
+Доска: `{id, title, description, columns_count, created_at, updated_at}`.
+Колонка: `{id, board_id, title, position, cards_count}`.
+
+**Ошибки** — единый формат `{status: "error", message, errors?}`:
+
+| Код | Когда |
+|---|---|
+| 401 | не авторизован |
+| 404 | доски/колонки нет или она чужая (не 403 — чтобы перебором нельзя было узнать занятые id) |
+| 409 | сдвиг первой колонки влево или последней вправо |
+| 422 | ошибка валидации (`errors` — по полям) |
+| 500 | внутренняя ошибка (в лог, в `kanban_business_errors_total{reason="db_error"}`) |
+
+### Позиции колонок
+
+Вместо `newOrdinalPositionsAction` (передача всех позиций сразу) — сдвиг на одну позицию
+влево/вправо: колонка меняется местами с соседней. Позиции на доске всегда `0, 1, 2, …`
+без дыр и повторов:
+
+- новая колонка встаёт в конец;
+- при удалении колонки все правее сдвигаются на одну влево;
+- создание, удаление и сдвиг идут в транзакции с блокировкой строки доски
+  (`SELECT … FOR UPDATE`), поэтому два параллельных запроса не выдадут одну позицию.
+
+Новая доска сразу получает три колонки «Бэклог / В процессе / Сделано»; при регистрации
+пользователь получает стартовую доску «Моя доска».
+
+### Пример
+
+```bash
+# вход: сохраняем cookie сессии
+curl -c jar -b jar -X POST http://127.0.0.1:8080/register \
+  -d name=Тест -d email=me@test.local -d password=secret123 -d password_confirmation=secret123
+
+curl -b jar -H 'Content-Type: application/json' -X POST http://127.0.0.1:8080/api/boards/create \
+  -d '{"title":"Учёба","description":"ДЗ по бэкенду"}'
+# {"status":"ok","board":{"id":7,"title":"Учёба","columns_count":3,...}}
+
+curl -b jar -H 'Content-Type: application/json' -X POST http://127.0.0.1:8080/api/columns/move \
+  -d '{"board_id":7,"column_id":21,"direction":"left"}'
+```
+
+Все методы и основные ошибки (401/404/409/422, чужая доска, инвариант позиций)
+прогоняет `bash scripts/api-smoke.sh`.
+
+### Фронт
+
+Страница доски (`app/views/board.php` + `app/public/assets/board.js`) работает через этот API:
+переключение досок, «+ Новая доска», «✎ Изменить», «Удалить доску», «+ Колонка», а у каждой
+колонки — «←» / «→» (крайние кнопки неактивны), «✎» и «✕». Ошибки сервера показываются
+всплывающим сообщением. Неавторизованного пользователя страница отправляет на `/login`.
+Карточки по-прежнему — HTML-формы, но теперь тоже проверяют, что доска принадлежит пользователю.
+
+![Доска с панелью управления досками и колонками](docs/img/boards-columns.jpg)
+
+### Где код
+
+| Файл | Что внутри |
+|---|---|
+| `app/src/Services/BoardService.php` | бизнес-логика: проверка владельца, позиции колонок, транзакции |
+| `app/src/Controllers/Api/ApiController.php` | авторизация, разбор параметров, единый формат ошибок, метрики |
+| `app/src/Controllers/Api/BoardApiController.php` | методы досок |
+| `app/src/Controllers/Api/ColumnApiController.php` | методы колонок |
+| `app/public/index.php` | маршруты `/api/...` |
+| `app/public/assets/board.js` | фронт: вызовы API из кнопок на странице |
